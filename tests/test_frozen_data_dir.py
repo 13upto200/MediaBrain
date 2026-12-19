@@ -45,6 +45,19 @@ def test_frozen_build_takes_over_existing_data_without_overwriting(monkeypatch, 
     assert (bundle / "media_brain.db").exists()                        # Original bleibt
 
 
+def test_frozen_build_takes_over_the_library_next_to_the_exe(monkeypatch, tmp_path):
+    program = tmp_path / "program"
+    program.mkdir()
+    (program / "media_brain.db").write_bytes(b"bestand")
+    monkeypatch.setattr(sys, "executable", str(program / "MediaBrain.exe"))
+    try:
+        cfg = _reload_config(monkeypatch, tmp_path, frozen=True)
+        assert cfg.DB_PATH.read_bytes() == b"bestand"
+        assert (program / "media_brain.db").read_bytes() == b"bestand"
+    finally:
+        _reload_config(monkeypatch, tmp_path, frozen=False)
+
+
 def test_source_run_keeps_data_next_to_code(monkeypatch, tmp_path):
     cfg = _reload_config(monkeypatch, tmp_path, frozen=False)
     assert cfg.DB_PATH == Path(cfg.__file__).resolve().parent / "media_brain.db"

@@ -58,6 +58,8 @@ def _migrate_legacy_data(old_dir: Path, new_dir: Path) -> None:
 
 DATA_DIR = _data_dir()
 if getattr(sys, "frozen", False):
+    # In einer Einzeldatei-EXE ist BASE_DIR ein neuer Temp-Ordner je Start; Altdaten liegen neben der EXE.
+    _migrate_legacy_data(Path(sys.executable).resolve().parent, DATA_DIR)
     _migrate_legacy_data(BASE_DIR, DATA_DIR)
 
 DB_PATH = DATA_DIR / "media_brain.db"
