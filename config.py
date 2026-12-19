@@ -11,9 +11,11 @@ from pathlib import Path
 import json
 import logging
 import shutil
+import sqlite3
 import os
 import sys
 import time
+from contextlib import closing, suppress
 from copy import deepcopy
 
 logger = logging.getLogger(__name__)
@@ -42,18 +44,38 @@ def _data_dir() -> Path:
     return BASE_DIR
 
 
+def _has_entries(db: Path) -> bool:
+    """False nur bei einer lesbaren Bibliothek ohne Einträge; im Zweifel gilt sie als benutzt."""
+    try:
+        with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT EXISTS(SELECT 1 FROM media_items)").fetchone()[0] == 1
+    except sqlite3.Error:
+        return True
+
+
 def _migrate_legacy_data(old_dir: Path, new_dir: Path) -> None:
     """Übernimmt Daten einer bisherigen Installation einmalig; überschreibt und löscht nichts."""
-    if old_dir == new_dir:
+    old_db, new_db = old_dir / "media_brain.db", new_dir / "media_brain.db"
+    if old_dir == new_dir or not old_db.is_file():  # settings.json allein kann einem anderen Programm gehören
         return
+    if new_db.exists() and not _has_entries(new_db) and _has_entries(old_db):
+        # Ein früherer Start (oder eine gescheiterte Übernahme) hat eine leere Bibliothek angelegt.
+        try:
+            new_db.rename(new_dir / f"media_brain.leer-{time.time_ns()}.db")
+        except OSError as exc:
+            logger.warning("[Config] Leere Bibliothek %s nicht ersetzbar: %s", new_db, exc)
     for name in ("media_brain.db", "settings.json", "settings.json.bak"):
         source, target = old_dir / name, new_dir / name
         if source.is_file() and not target.exists():
+            partial = new_dir / f"{name}.{os.getpid()}.teil"
             try:
                 new_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
+                shutil.copy2(source, partial)
+                os.replace(partial, target)  # eine abgebrochene Kopie trägt nie den endgültigen Namen
             except OSError as exc:  # Altdaten bleiben unverändert am alten Ort
                 logger.warning("[Config] Übernahme von %s fehlgeschlagen: %s", source, exc)
+                with suppress(OSError):
+                    partial.unlink()
 
 
 DATA_DIR = _data_dir()
