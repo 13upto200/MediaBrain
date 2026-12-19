@@ -4,10 +4,25 @@ MSIX installiert nach WindowsApps (schreibgeschützt); dort konnten media_brain.
 und Logs nicht angelegt werden. Muster wie AmpelClip: %LOCALAPPDATA%\\MediaBrain.
 """
 import importlib
+import shutil
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import config
+
+
+def _library(path, entries):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE TABLE media_items (title TEXT)")
+        conn.executemany("INSERT INTO media_items VALUES (?)", [(f"Erfunden {i}",) for i in range(entries)])
+
+
+def _count(path):
+    with closing(sqlite3.connect(path)) as conn:
+        return conn.execute("SELECT COUNT(*) FROM media_items").fetchone()[0]
 
 
 def _reload_config(monkeypatch, tmp_path, frozen):
@@ -43,6 +58,55 @@ def test_frozen_build_takes_over_existing_data_without_overwriting(monkeypatch, 
     assert (target / "media_brain.db").read_bytes() == b"alt"           # übernommen
     assert (target / "settings.json").read_text(encoding="utf-8") == '{"neu": true}'  # nicht überschrieben
     assert (bundle / "media_brain.db").exists()                        # Original bleibt
+
+
+def test_frozen_build_takes_over_the_library_next_to_the_exe(monkeypatch, tmp_path):
+    program = tmp_path / "program"
+    program.mkdir()
+    (program / "media_brain.db").write_bytes(b"bestand")
+    monkeypatch.setattr(sys, "executable", str(program / "MediaBrain.exe"))
+    try:
+        cfg = _reload_config(monkeypatch, tmp_path, frozen=True)
+        assert cfg.DB_PATH.read_bytes() == b"bestand"
+        assert (program / "media_brain.db").read_bytes() == b"bestand"
+    finally:
+        _reload_config(monkeypatch, tmp_path, frozen=False)
+
+
+def test_interrupted_copy_is_repeated_on_the_next_start(monkeypatch, tmp_path):
+    old, new = tmp_path / "program", tmp_path / "user"
+    _library(old / "media_brain.db", 300)
+    real_copy = shutil.copy2
+
+    def disk_full(source, target):
+        Path(target).write_bytes(Path(source).read_bytes()[:100])
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(config.shutil, "copy2", disk_full)
+    config._migrate_legacy_data(old, new)
+    assert list(new.iterdir()) == []
+    _library(new / "media_brain.db", 0)  # das Programm startet danach mit einer leeren Bibliothek
+    monkeypatch.setattr(config.shutil, "copy2", real_copy)
+    config._migrate_legacy_data(old, new)
+    assert _count(new / "media_brain.db") == 300
+    assert len(list(new.glob("media_brain.leer-*.db"))) == 1
+
+
+def test_library_with_entries_is_never_replaced(tmp_path):
+    old, new = tmp_path / "program", tmp_path / "user"
+    _library(old / "media_brain.db", 300)
+    _library(new / "media_brain.db", 1)
+    config._migrate_legacy_data(old, new)
+    assert _count(new / "media_brain.db") == 1
+    assert [p.name for p in new.iterdir()] == ["media_brain.db"]
+
+
+def test_settings_without_a_library_are_left_alone(tmp_path):
+    old, new = tmp_path / "program", tmp_path / "user"
+    old.mkdir()
+    (old / "settings.json").write_text("{}", encoding="utf-8")
+    config._migrate_legacy_data(old, new)
+    assert not new.exists()
 
 
 def test_source_run_keeps_data_next_to_code(monkeypatch, tmp_path):

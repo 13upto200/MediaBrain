@@ -5,6 +5,10 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Leere Bibliothek nach dem Start der EXE:** Das gebaute Programm übernimmt beim ersten Start `media_brain.db` und `settings.json`, die neben der EXE liegen. Bisher suchte es nur in seinem Programmordner; bei einer Einzeldatei-EXE ist das ein neuer Temp-Ordner je Start. Vorhandene Daten unter `%LOCALAPPDATA%/MediaBrain` werden nicht überschrieben, die alten Dateien bleiben liegen. Eine abgebrochene Kopie wird beim nächsten Start wiederholt. Liegt dort nur eine Bibliothek ohne Einträge, wird sie umbenannt und durch den Altbestand ersetzt.
+- **`build_exe.bat`:** findet `assets` und `locales` wieder. Die Pfade wurden gegen den Bauordner statt gegen das Projekt aufgelöst, der Build brach ab.
+
 ### Windows Store Packaging Tier-2 6-Sprachen-Harmonisierung (Policy P-006) & macOS-/Linux-Source-Smoke (TW-MB-01 & TW-MB-10) [2026-11-07]
 - **Windows Store Packaging 6-Sprachen-Ausbau (`store_package.json`, `releases/windowsstore/store_settings.json`):**
   - Vollständige Metadaten-Harmonisierung für alle 6 Tier-2 Zielsprachen: Deutsch (`de-DE`), Englisch (`en-US`), Spanisch (`es-ES`), Chinesisch vereinfacht (`zh-CN`), Japanisch (`ja-JP`) und Russisch (`ru-RU`).
